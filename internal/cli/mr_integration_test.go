@@ -17,11 +17,11 @@ func TestMRListBuildsDefaultUseCaseFromConfigAndToken(t *testing.T) {
 		if r.Header.Get("x-yunxiao-token") != "token-1" {
 			t.Fatalf("missing token header")
 		}
-		if r.URL.Path != "/oapi/v1/codeup/organizations/org-1/changeRequests" || r.URL.Query().Get("repositoryId") != "repo-1" {
+		if r.URL.Path != "/oapi/v1/codeup/organizations/org-1/changeRequests" || r.URL.Query().Get("projectIds") != "101" {
 			t.Fatalf("unexpected path: %s", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[{"id":11,"title":"Add feature","state":"opened","sourceBranch":"feat","targetBranch":"main"}]`))
+		_, _ = w.Write([]byte(`[{"localId":11,"title":"Add feature","state":"UNDER_REVIEW","sourceBranch":"feat","targetBranch":"main"}]`))
 	}))
 	defer server.Close()
 
@@ -33,7 +33,7 @@ func TestMRListBuildsDefaultUseCaseFromConfigAndToken(t *testing.T) {
 	}
 
 	stdout, stderr, err := executeCommand(t, NewRootCommandWithOptions(Options{ConfigPath: configPath}),
-		"--json", "mr", "list", "--repo", "repo-1")
+		"--json", "mr", "list", "--repo", "101")
 	if err != nil {
 		t.Fatalf("expected mr list to succeed, got error: %v stderr=%s", err, stderr)
 	}

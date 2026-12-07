@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -74,6 +75,27 @@ func TestMRViewCreateMergeContracts(t *testing.T) {
 	}
 	if !mrs.createInput.DryRun || mrs.createInput.SourceBranch != "feat" || mrs.createInput.TargetBranch != "main" {
 		t.Fatalf("unexpected create input: %+v", mrs.createInput)
+	}
+
+	descriptionPath := filepath.Join(t.TempDir(), "body.md")
+	if err := os.WriteFile(descriptionPath, []byte("## Why\nfix fields\n"), 0o600); err != nil {
+		t.Fatalf("write description: %v", err)
+	}
+	_, stderr, err = executeCommand(t, NewRootCommandWithOptions(opts),
+		"mr", "create", "--repo", "repo-1", "--source", "feat", "--target", "main", "--title", "Add feature",
+		"--description-file", descriptionPath, "--reviewer", "user-a", "--reviewer", "user-b,user-c", "--dry-run")
+	if err != nil {
+		t.Fatalf("expected mr create with description file to succeed, got error: %v stderr=%s", err, stderr)
+	}
+	if mrs.createInput.Description != "## Why\nfix fields\n" || strings.Join(mrs.createInput.Reviewers, ",") != "user-a,user-b,user-c" {
+		t.Fatalf("unexpected create input: %+v", mrs.createInput)
+	}
+
+	_, _, err = executeCommand(t, NewRootCommandWithOptions(opts),
+		"mr", "create", "--repo", "repo-1", "--source", "feat", "--target", "main", "--title", "Add feature",
+		"--description", "inline", "--description-file", descriptionPath, "--dry-run")
+	if err == nil {
+		t.Fatal("expected --description and --description-file together to fail")
 	}
 
 	_, stderr, err = executeCommand(t, NewRootCommandWithOptions(opts),

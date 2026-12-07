@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/AldenWangExis/yx-cli/internal/safety"
 )
@@ -13,6 +15,7 @@ type MergeRequestListItem struct {
 	State        string `json:"state"`
 	SourceBranch string `json:"sourceBranch,omitempty"`
 	TargetBranch string `json:"targetBranch,omitempty"`
+	WebURL       string `json:"webUrl,omitempty"`
 }
 
 type MergeRequestDetail struct {
@@ -22,6 +25,7 @@ type MergeRequestDetail struct {
 	SourceBranch string `json:"sourceBranch"`
 	TargetBranch string `json:"targetBranch"`
 	WebURL       string `json:"webUrl,omitempty"`
+	Description  string `json:"description,omitempty"`
 }
 
 type CreateMergeRequestInput struct {
@@ -29,8 +33,11 @@ type CreateMergeRequestInput struct {
 	SourceBranch string
 	TargetBranch string
 	Title        string
-	DryRun       bool
-	Yes          bool
+	Description  string
+	// Reviewers are Yunxiao USER_ID values.
+	Reviewers []string
+	DryRun    bool
+	Yes       bool
 }
 
 type MergeMergeRequestInput struct {
@@ -83,6 +90,12 @@ func (u *MergeRequestUseCase) CreateMergeRequest(ctx context.Context, input Crea
 		return MergeRequestMutationResult{}, fmt.Errorf("repo, source branch, target branch, and title are required")
 	}
 	summary := fmt.Sprintf("create merge request %q from %s to %s in %s", input.Title, input.SourceBranch, input.TargetBranch, input.Repo)
+	if len(input.Reviewers) > 0 {
+		summary += fmt.Sprintf(" with reviewers %s", strings.Join(input.Reviewers, ","))
+	}
+	if input.Description != "" {
+		summary += fmt.Sprintf(" (description %d chars)", utf8.RuneCountInString(input.Description))
+	}
 	decision, err := safety.Decide(safety.Request{Summary: summary, DryRun: input.DryRun, Yes: input.Yes}, u.safety)
 	if err != nil {
 		return MergeRequestMutationResult{}, err

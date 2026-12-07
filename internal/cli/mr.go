@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/AldenWangExis/yx-cli/internal/app"
 	"github.com/AldenWangExis/yx-cli/internal/output"
@@ -91,8 +92,8 @@ func newMRViewCommand(opts Options) *cobra.Command {
 				return renderer.WriteJSON(mr)
 			}
 			return renderer.WriteTable(
-				[]string{"ID", "TITLE", "STATE", "SOURCE", "TARGET"},
-				[][]string{{mr.ID, mr.Title, mr.State, mr.SourceBranch, mr.TargetBranch}},
+				[]string{"ID", "TITLE", "STATE", "SOURCE", "TARGET", "URL"},
+				[][]string{{mr.ID, mr.Title, mr.State, mr.SourceBranch, mr.TargetBranch, mr.WebURL}},
 			)
 		},
 	}
@@ -102,11 +103,22 @@ func newMRViewCommand(opts Options) *cobra.Command {
 
 func newMRCreateCommand(opts Options) *cobra.Command {
 	var input app.CreateMergeRequestInput
+	var descriptionFile string
 	cmd := &cobra.Command{
 		Use:     "create",
 		Short:   "Create a merge request",
-		Example: "  yx mr create --source feat/a --target master --title \"Add feature\" --dry-run\n  yx mr create --repo 6925595 --source feat/a --target master --title \"Add feature\" --yes",
+		Example: "  yx mr create --source feat/a --target master --title \"Add feature\" --dry-run\n  yx mr create --repo 6925595 --source feat/a --target master --title \"Add feature\" --description-file body.md --reviewer <user-id> --yes",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if descriptionFile != "" {
+				if input.Description != "" {
+					return fmt.Errorf("use either --description or --description-file, not both")
+				}
+				data, err := os.ReadFile(descriptionFile)
+				if err != nil {
+					return fmt.Errorf("read description file: %w", err)
+				}
+				input.Description = string(data)
+			}
 			repoID, err := resolveRepositoryID(cmd, opts, input.Repo)
 			if err != nil {
 				return err
@@ -127,6 +139,9 @@ func newMRCreateCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&input.SourceBranch, "source", "", "source branch")
 	cmd.Flags().StringVar(&input.TargetBranch, "target", "", "target branch")
 	cmd.Flags().StringVar(&input.Title, "title", "", "merge request title")
+	cmd.Flags().StringVar(&input.Description, "description", "", "merge request description (markdown)")
+	cmd.Flags().StringVar(&descriptionFile, "description-file", "", "read merge request description from a file")
+	cmd.Flags().StringSliceVar(&input.Reviewers, "reviewer", nil, "reviewer USER_ID; repeat or comma-separate (see yx member search)")
 	cmd.Flags().BoolVar(&input.DryRun, "dry-run", false, "show intended operation without writing")
 	cmd.Flags().BoolVar(&input.Yes, "yes", false, "skip confirmation")
 	return cmd
@@ -205,8 +220,8 @@ func renderMutationResult(cmd *cobra.Command, result app.MergeRequestMutationRes
 	}
 	mr := result.MergeRequest
 	return renderer.WriteTable(
-		[]string{"ID", "TITLE", "STATE"},
-		[][]string{{mr.ID, mr.Title, mr.State}},
+		[]string{"ID", "TITLE", "STATE", "URL"},
+		[][]string{{mr.ID, mr.Title, mr.State, mr.WebURL}},
 	)
 }
 

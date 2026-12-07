@@ -170,6 +170,16 @@ If a requested member is inherited from a Codeup group or organization source, e
 
 For PR/MR work, prefer `yx pr ...` if the user speaks GitHub vocabulary, and `yx mr ...` if they speak Codeup/Yunxiao vocabulary.
 
+Create merge requests with a description file and reviewers resolved to `USER_ID` first; dry-run, then create:
+
+```bash
+yx member search --name <name>
+yx mr create --source <branch> --target <base> --title "<title>" --description-file body.md --reviewer <user-id> --reviewer <user-id> --dry-run
+yx mr create --source <branch> --target <base> --title "<title>" --description-file body.md --reviewer <user-id> --reviewer <user-id> --yes
+```
+
+The source branch must already be pushed to Codeup. The created MR's page URL is in the `URL` column (`webUrl` with `--json`); use it when another system asks for the MR link.
+
 Close, not delete, merge requests:
 
 ```bash
