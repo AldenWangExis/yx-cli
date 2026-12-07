@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 
 	"github.com/AldenWangExis/yx-cli/internal/cli"
@@ -9,8 +8,8 @@ import (
 
 func main() {
 	cmd := cli.NewRootCommand()
+	// cobra already writes "Error: <err>" to stderr; printing it here again doubled every error.
 	if err := cmd.Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
