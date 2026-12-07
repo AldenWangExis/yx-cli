@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 
 	"github.com/AldenWangExis/yx-cli/internal/app"
 	"github.com/AldenWangExis/yx-cli/internal/yunxiao"
@@ -75,6 +76,26 @@ func (a *Adapter) ListWorkitems(ctx context.Context, projectID string) ([]app.Wo
 	return items, nil
 }
 
+func (a *Adapter) ListWorkitemTypes(ctx context.Context, projectID, category string) ([]app.WorkitemType, error) {
+	query := url.Values{}
+	query.Set("category", category)
+	paths := newProjexPaths(a.client)
+	data, err := a.client.DoJSON(ctx, http.MethodGet, paths.projectWorkitemTypesPath(projectID), query, nil)
+	if err != nil {
+		return nil, err
+	}
+	return decodeWorkitemTypes(data)
+}
+
+func (a *Adapter) ListWorkitemStatuses(ctx context.Context, id string) ([]app.WorkitemStatus, error) {
+	paths := newProjexPaths(a.client)
+	data, err := a.client.DoJSON(ctx, http.MethodGet, paths.workitemWorkflowPath(id), nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	return decodeWorkitemStatuses(data)
+}
+
 func (a *Adapter) GetWorkitem(ctx context.Context, id string) (app.WorkitemDetail, error) {
 	paths := newProjexPaths(a.client)
 	data, err := a.client.DoJSON(ctx, http.MethodGet, paths.workitemPath(id), nil, nil)
@@ -101,7 +122,23 @@ func (a *Adapter) CreateWorkitem(ctx context.Context, input app.CreateWorkitemIn
 	if err != nil {
 		return app.WorkitemDetail{}, err
 	}
-	return decodeWorkitem(data)
+	detail, err := decodeWorkitem(data)
+	if err != nil {
+		return app.WorkitemDetail{}, err
+	}
+	if detail.Title == "" {
+		detail.Title = input.Title
+	}
+	if detail.Type == "" {
+		detail.Type = input.Type
+	}
+	if detail.ProjectID == "" {
+		detail.ProjectID = input.ProjectID
+	}
+	if detail.Assignee == "" {
+		detail.Assignee = input.Assignee
+	}
+	return detail, nil
 }
 
 func normalizeDescriptionFormat(format string) string {

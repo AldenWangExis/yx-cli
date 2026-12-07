@@ -8,7 +8,7 @@ import (
 )
 
 func resolveRepositoryID(cmd *cobra.Command, opts Options, repo string) (string, error) {
-	if repo != "" {
+	if repo != "" && repo != "." {
 		return repo, nil
 	}
 	current, err := resolveCurrentRepository(cmd, opts)

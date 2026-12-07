@@ -193,13 +193,14 @@ yx member list                         # discover USER_ID values for assignees
 yx member search --name "王子豪"
 yx workitem list --project <project-id>
 yx workitem view <workitem-id>
+yx workitem status <workitem-id>       # list workflow statuses available to this item
 yx workitem create --project <project-id> --type task --title "Task title" --assignee @me --dry-run
 yx workitem update <workitem-id> --title "P1 Task title" --description "Updated details" --description-format markdown --dry-run
-yx workitem update <workitem-id> --status done --assignee <user-id> --dry-run
+yx workitem update <workitem-id> --status 设计中 --assignee <user-id> --dry-run
 yx workitem delete <workitem-id> --dry-run
 ```
 
-`yx issue ...` is an alias for `yx workitem ...`. Use `--assignee @me` for the current user, or `yx member search --name <name>` then pass the returned `USER_ID`. Repository-based issue lists require an explicit repo-to-project mapping:
+`yx issue ...` is an alias for `yx workitem ...`. Use `--assignee @me` for the current user, or `yx member search --name <name>` then pass the returned `USER_ID`. `--status` accepts a workflow status ID, display name, Chinese name, or English name from `yx issue status <workitem-id>`. Repository-based issue lists require an explicit repo-to-project mapping:
 
 ```bash
 yx config set profiles.default.repoProjectMap.<repo> <project-id>

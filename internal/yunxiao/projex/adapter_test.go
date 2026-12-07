@@ -39,8 +39,15 @@ func TestAdapterProjectsAndWorkitems(t *testing.T) {
 				return
 			}
 			_, _ = w.Write([]byte(`[{"id":"w1","subject":"Task One","status":{"name":"todo"},"workitemType":{"name":"task"},"space":{"id":"p1"}}]`))
+		case r.Method == http.MethodGet && r.URL.Path == "/oapi/v1/projex/organizations/org-1/projects/p1/workitemTypes":
+			if r.URL.Query().Get("category") != "Task" {
+				t.Fatalf("unexpected workitem types query: %s", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`[{"id":"task-type","name":"任务","nameEn":"Task","categoryId":"Task","defaultType":true}]`))
 		case r.Method == http.MethodGet && r.URL.Path == "/oapi/v1/projex/organizations/org-1/workitems/w1":
 			_, _ = w.Write([]byte(`{"id":"w1","subject":"Task One","status":{"name":"todo"},"workitemType":{"name":"task"},"space":{"id":"p1"},"assignedTo":{"id":"u1"}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/oapi/v1/projex/organizations/org-1/workitems/w1/workflow":
+			_, _ = w.Write([]byte(`{"defaultStatusId":"100005","statuses":[{"id":"100005","name":"待处理","nameEn":"To Do","displayName":"待处理"},{"id":"156603","name":"设计中","nameEn":"Designing","displayName":"设计中"}]}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/oapi/v1/projex/organizations/org-1/workitems":
 			body := make([]byte, r.ContentLength)
 			_, _ = r.Body.Read(body)
@@ -108,12 +115,28 @@ func TestAdapterProjectsAndWorkitems(t *testing.T) {
 		t.Fatalf("unexpected workitems: %+v", items)
 	}
 
+	itemTypes, err := adapter.ListWorkitemTypes(context.Background(), "p1", "Task")
+	if err != nil {
+		t.Fatalf("expected workitem types, got: %v", err)
+	}
+	if len(itemTypes) != 1 || itemTypes[0].ID != "task-type" || itemTypes[0].NameEn != "Task" {
+		t.Fatalf("unexpected workitem types: %+v", itemTypes)
+	}
+
 	detail, err := adapter.GetWorkitem(context.Background(), "w1")
 	if err != nil {
 		t.Fatalf("expected workitem detail, got: %v", err)
 	}
 	if detail.Assignee != "u1" {
 		t.Fatalf("expected assignee u1, got %q", detail.Assignee)
+	}
+
+	statuses, err := adapter.ListWorkitemStatuses(context.Background(), "w1")
+	if err != nil {
+		t.Fatalf("expected workitem statuses, got: %v", err)
+	}
+	if len(statuses) != 2 || statuses[0].ID != "100005" || !statuses[0].Default || statuses[1].DisplayName != "设计中" {
+		t.Fatalf("unexpected statuses: %+v", statuses)
 	}
 
 	created, err := adapter.CreateWorkitem(context.Background(), app.CreateWorkitemInput{

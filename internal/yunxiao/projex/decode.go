@@ -32,6 +32,27 @@ type workitemResponse struct {
 	} `json:"assignedTo"`
 }
 
+type workitemTypeResponse struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	NameEn      string `json:"nameEn"`
+	CategoryID  string `json:"categoryId"`
+	DefaultType bool   `json:"defaultType"`
+	Enable      bool   `json:"enable"`
+}
+
+type workitemWorkflowResponse struct {
+	DefaultStatusID string                `json:"defaultStatusId"`
+	Statuses        []workitemStatusNamed `json:"statuses"`
+}
+
+type workitemStatusNamed struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	NameEn      string `json:"nameEn"`
+	DisplayName string `json:"displayName"`
+}
+
 type named struct {
 	Name string `json:"name"`
 }
@@ -109,6 +130,42 @@ func decodeWorkitems(data []byte) ([]app.WorkitemListItem, error) {
 		})
 	}
 	return items, nil
+}
+
+func decodeWorkitemTypes(data []byte) ([]app.WorkitemType, error) {
+	var response []workitemTypeResponse
+	if err := json.Unmarshal(data, &response); err != nil {
+		return nil, fmt.Errorf("decode workitem types: %w", err)
+	}
+	types := make([]app.WorkitemType, 0, len(response))
+	for _, itemType := range response {
+		types = append(types, app.WorkitemType{
+			ID:          itemType.ID,
+			Name:        itemType.Name,
+			NameEn:      itemType.NameEn,
+			CategoryID:  itemType.CategoryID,
+			DefaultType: itemType.DefaultType,
+		})
+	}
+	return types, nil
+}
+
+func decodeWorkitemStatuses(data []byte) ([]app.WorkitemStatus, error) {
+	var response workitemWorkflowResponse
+	if err := json.Unmarshal(data, &response); err != nil {
+		return nil, fmt.Errorf("decode workitem workflow: %w", err)
+	}
+	statuses := make([]app.WorkitemStatus, 0, len(response.Statuses))
+	for _, status := range response.Statuses {
+		statuses = append(statuses, app.WorkitemStatus{
+			ID:          status.ID,
+			Name:        status.Name,
+			NameEn:      status.NameEn,
+			DisplayName: status.DisplayName,
+			Default:     status.ID != "" && status.ID == response.DefaultStatusID,
+		})
+	}
+	return statuses, nil
 }
 
 func decodeWorkitem(data []byte) (app.WorkitemDetail, error) {

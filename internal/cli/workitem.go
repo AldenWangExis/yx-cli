@@ -13,6 +13,7 @@ type WorkitemUseCase interface {
 	ListProjects(ctx context.Context) ([]app.Project, error)
 	CreateProject(ctx context.Context, input app.CreateProjectInput) (app.ProjectMutationResult, error)
 	ListWorkitems(ctx context.Context, input app.WorkitemListInput) ([]app.WorkitemListItem, error)
+	ListWorkitemStatuses(ctx context.Context, id string) ([]app.WorkitemStatus, error)
 	GetWorkitem(ctx context.Context, id string) (app.WorkitemDetail, error)
 	CreateWorkitem(ctx context.Context, input app.CreateWorkitemInput) (app.WorkitemMutationResult, error)
 	UpdateWorkitem(ctx context.Context, input app.UpdateWorkitemInput) (app.WorkitemMutationResult, error)
@@ -91,6 +92,7 @@ func newWorkitemCommand(opts Options, use string) *cobra.Command {
 	}
 	cmd.AddCommand(newWorkitemListCommand(opts))
 	cmd.AddCommand(newWorkitemViewCommand(opts))
+	cmd.AddCommand(newWorkitemStatusCommand(opts))
 	cmd.AddCommand(newWorkitemCreateCommand(opts))
 	cmd.AddCommand(newWorkitemUpdateCommand(opts))
 	cmd.AddCommand(newWorkitemDeleteCommand(opts))
@@ -104,8 +106,8 @@ func newWorkitemListCommand(opts Options) *cobra.Command {
 		Short:   "List work items",
 		Example: "  yx workitem list\n  yx workitem list --project <project-id>\n  yx issue list --repo <repo>",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if input.ProjectID == "" && input.Repo == "" {
-				repoID, err := resolveRepositoryID(cmd, opts, "")
+			if input.ProjectID == "" && (input.Repo == "" || input.Repo == ".") {
+				repoID, err := resolveRepositoryID(cmd, opts, input.Repo)
 				if err != nil {
 					return err
 				}
@@ -158,6 +160,34 @@ func newWorkitemViewCommand(opts Options) *cobra.Command {
 				[]string{"ID", "TITLE", "STATUS", "TYPE", "PROJECT"},
 				[][]string{{item.ID, item.Title, item.Status, item.Type, item.ProjectID}},
 			)
+		},
+	}
+}
+
+func newWorkitemStatusCommand(opts Options) *cobra.Command {
+	return &cobra.Command{
+		Use:     "status <workitem-id>",
+		Short:   "List available work item statuses",
+		Example: "  yx workitem status <workitem-id>\n  yx --json issue status <workitem-id>",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			useCase, err := opts.workitemUseCase(ContextFromCommand(cmd))
+			if err != nil {
+				return err
+			}
+			statuses, err := useCase.ListWorkitemStatuses(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			renderer := output.NewRenderer(cmd.OutOrStdout())
+			if ContextFromCommand(cmd).JSON {
+				return renderer.WriteJSON(statuses)
+			}
+			rows := make([][]string, 0, len(statuses))
+			for _, status := range statuses {
+				rows = append(rows, []string{status.ID, status.DisplayName, status.Name, status.NameEn})
+			}
+			return renderer.WriteTable([]string{"ID", "DISPLAY_NAME", "NAME", "NAME_EN"}, rows)
 		},
 	}
 }

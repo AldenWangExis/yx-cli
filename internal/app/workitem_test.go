@@ -183,6 +183,106 @@ func TestWorkitemCreateMissingAssigneeErrorAddsHint(t *testing.T) {
 	}
 }
 
+func TestWorkitemCreateResolvesEnabledType(t *testing.T) {
+	workitems := &fakeWorkitemService{
+		types: []WorkitemType{
+			{ID: "req-type", Name: "产品类需求", NameEn: "Requirement", CategoryID: "Req", DefaultType: true},
+			{ID: "bug-type", Name: "缺陷", NameEn: "Bug", CategoryID: "Bug"},
+		},
+	}
+	useCase := NewWorkitemUseCase(&fakeProjectService{}, workitems, nil, safety.Environment{})
+
+	_, err := useCase.CreateWorkitem(context.Background(), CreateWorkitemInput{
+		ProjectID: "p1",
+		Type:      "Req",
+		Title:     "Task One",
+	})
+	if err != nil {
+		t.Fatalf("expected create to resolve category, got: %v", err)
+	}
+	if workitems.createInput.Type != "req-type" {
+		t.Fatalf("expected category to resolve to default type id, got %+v", workitems.createInput)
+	}
+
+	_, err = useCase.CreateWorkitem(context.Background(), CreateWorkitemInput{
+		ProjectID: "p1",
+		Type:      "缺陷",
+		Title:     "Bug One",
+	})
+	if err != nil {
+		t.Fatalf("expected create to resolve name, got: %v", err)
+	}
+	if workitems.createInput.Type != "bug-type" {
+		t.Fatalf("expected name to resolve to type id, got %+v", workitems.createInput)
+	}
+}
+
+func TestWorkitemCreateRejectsDisabledTypeWithEnabledChoices(t *testing.T) {
+	workitems := &fakeWorkitemService{
+		types: []WorkitemType{{ID: "req-type", Name: "产品类需求", NameEn: "Requirement", CategoryID: "Req", DefaultType: true}},
+	}
+	useCase := NewWorkitemUseCase(&fakeProjectService{}, workitems, nil, safety.Environment{})
+
+	_, err := useCase.CreateWorkitem(context.Background(), CreateWorkitemInput{
+		ProjectID: "p1",
+		Type:      "Task",
+		Title:     "Task One",
+	})
+	if err == nil {
+		t.Fatal("expected disabled type to fail")
+	}
+	if !strings.Contains(err.Error(), `workitem type "Task" is not enabled`) || !strings.Contains(err.Error(), "产品类需求/Requirement (Req)") {
+		t.Fatalf("expected enabled type choices in error, got: %v", err)
+	}
+	if workitems.createCalled {
+		t.Fatal("expected service not to create with disabled type")
+	}
+}
+
+func TestWorkitemStatusListAndUpdateResolveStatusName(t *testing.T) {
+	workitems := &fakeWorkitemService{
+		statuses: []WorkitemStatus{
+			{ID: "100005", Name: "待处理", NameEn: "To Do", DisplayName: "待处理", Default: true},
+			{ID: "156603", Name: "设计中", NameEn: "Designing", DisplayName: "设计中"},
+		},
+	}
+	useCase := NewWorkitemUseCase(&fakeProjectService{}, workitems, nil, safety.Environment{})
+
+	statuses, err := useCase.ListWorkitemStatuses(context.Background(), "w1")
+	if err != nil {
+		t.Fatalf("expected statuses, got: %v", err)
+	}
+	if len(statuses) != 2 || statuses[0].ID != "100005" || !statuses[0].Default {
+		t.Fatalf("unexpected statuses: %+v", statuses)
+	}
+
+	_, err = useCase.UpdateWorkitem(context.Background(), UpdateWorkitemInput{ID: "w1", Status: "设计中", Yes: true})
+	if err != nil {
+		t.Fatalf("expected status name to resolve, got: %v", err)
+	}
+	if workitems.updateInput.Status != "156603" {
+		t.Fatalf("expected status id in update input, got %+v", workitems.updateInput)
+	}
+}
+
+func TestWorkitemUpdateRejectsUnavailableStatusWithChoices(t *testing.T) {
+	workitems := &fakeWorkitemService{
+		statuses: []WorkitemStatus{{ID: "100005", Name: "待处理", NameEn: "To Do", DisplayName: "待处理"}},
+	}
+	useCase := NewWorkitemUseCase(&fakeProjectService{}, workitems, nil, safety.Environment{})
+
+	_, err := useCase.UpdateWorkitem(context.Background(), UpdateWorkitemInput{ID: "w1", Status: "已发布", Yes: true})
+	if err == nil {
+		t.Fatal("expected unavailable status to fail")
+	}
+	if !strings.Contains(err.Error(), `workitem status "已发布" is not available`) || !strings.Contains(err.Error(), "待处理/To Do (100005)") {
+		t.Fatalf("expected available status choices in error, got: %v", err)
+	}
+	if workitems.updateCalled {
+		t.Fatal("expected service not to update with unavailable status")
+	}
+}
+
 func TestWorkitemAssigneeResolver(t *testing.T) {
 	workitems := &fakeWorkitemService{}
 	resolver := &fakeAssigneeResolver{resolved: "u-me"}
@@ -261,10 +361,13 @@ func (s *fakeProjectService) CreateProject(ctx context.Context, input CreateProj
 
 type fakeWorkitemService struct {
 	list          []WorkitemListItem
+	types         []WorkitemType
+	statuses      []WorkitemStatus
 	detail        WorkitemDetail
 	created       WorkitemDetail
 	createInput   CreateWorkitemInput
 	updated       WorkitemDetail
+	updateInput   UpdateWorkitemInput
 	lastProjectID string
 	listCalled    bool
 	createCalled  bool
@@ -277,6 +380,26 @@ func (s *fakeWorkitemService) ListWorkitems(ctx context.Context, projectID strin
 	s.listCalled = true
 	s.lastProjectID = projectID
 	return s.list, nil
+}
+
+func (s *fakeWorkitemService) ListWorkitemTypes(ctx context.Context, projectID, category string) ([]WorkitemType, error) {
+	if len(s.types) == 0 {
+		return []WorkitemType{{ID: "task-type", Name: "任务", NameEn: "Task", CategoryID: "Task", DefaultType: true}}, nil
+	}
+	var matched []WorkitemType
+	for _, itemType := range s.types {
+		if itemType.CategoryID == category {
+			matched = append(matched, itemType)
+		}
+	}
+	return matched, nil
+}
+
+func (s *fakeWorkitemService) ListWorkitemStatuses(ctx context.Context, id string) ([]WorkitemStatus, error) {
+	if len(s.statuses) == 0 {
+		return []WorkitemStatus{{ID: "done", Name: "done", DisplayName: "done"}}, nil
+	}
+	return s.statuses, nil
 }
 
 func (s *fakeWorkitemService) GetWorkitem(ctx context.Context, id string) (WorkitemDetail, error) {
@@ -297,6 +420,7 @@ func (s *fakeWorkitemService) CreateWorkitem(ctx context.Context, input CreateWo
 
 func (s *fakeWorkitemService) UpdateWorkitem(ctx context.Context, input UpdateWorkitemInput) (WorkitemDetail, error) {
 	s.updateCalled = true
+	s.updateInput = input
 	if s.updated.ID == "" {
 		return WorkitemDetail{ID: input.ID, Status: input.Status, Assignee: input.Assignee}, nil
 	}

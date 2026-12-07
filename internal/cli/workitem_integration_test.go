@@ -118,6 +118,13 @@ func TestWorkitemCreateAndUpdateResolveAssigneeMe(t *testing.T) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/oapi/v1/platform/user":
 			_, _ = w.Write([]byte(`{"id":"u-me","name":"王子豪"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/oapi/v1/projex/organizations/org-1/projects/p1/workitemTypes":
+			switch r.URL.Query().Get("category") {
+			case "Task":
+				_, _ = w.Write([]byte(`[{"id":"task-type","name":"任务","nameEn":"Task","categoryId":"Task","defaultType":true}]`))
+			default:
+				_, _ = w.Write([]byte(`[]`))
+			}
 		case r.Method == http.MethodPost && r.URL.Path == "/oapi/v1/projex/organizations/org-1/workitems":
 			body := make([]byte, r.ContentLength)
 			_, _ = r.Body.Read(body)
@@ -153,7 +160,7 @@ func TestWorkitemCreateAndUpdateResolveAssigneeMe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected issue create to succeed, got error: %v stderr=%s", err, stderr)
 	}
-	if !strings.Contains(createBody, `"assignedTo":"u-me"`) {
+	if !strings.Contains(createBody, `"assignedTo":"u-me"`) || !strings.Contains(createBody, `"workitemTypeId":"task-type"`) {
 		t.Fatalf("expected @me to resolve in create body, got %s", createBody)
 	}
 

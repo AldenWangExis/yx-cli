@@ -25,10 +25,19 @@ func TestProjexPathsUseOrganizationRootAndEscapeIdentifiers(t *testing.T) {
 	if got, want := paths.workitemsSearchPath(), "/oapi/v1/projex/organizations/org%2F1/workitems:search"; got != want {
 		t.Fatalf("workitems search path = %q, want %q", got, want)
 	}
+	if got, want := paths.workitemTypesPath(), "/oapi/v1/projex/organizations/org%2F1/workitemTypes"; got != want {
+		t.Fatalf("workitem types path = %q, want %q", got, want)
+	}
+	if got, want := paths.projectWorkitemTypesPath("p/1"), "/oapi/v1/projex/organizations/org%2F1/projects/p%2F1/workitemTypes"; got != want {
+		t.Fatalf("project workitem types path = %q, want %q", got, want)
+	}
 	if got, want := paths.workitemsPath(), "/oapi/v1/projex/organizations/org%2F1/workitems"; got != want {
 		t.Fatalf("workitems path = %q, want %q", got, want)
 	}
 	if got, want := paths.workitemPath("wi/1"), "/oapi/v1/projex/organizations/org%2F1/workitems/wi%2F1"; got != want {
 		t.Fatalf("workitem path = %q, want %q", got, want)
+	}
+	if got, want := paths.workitemWorkflowPath("wi/1"), "/oapi/v1/projex/organizations/org%2F1/workitems/wi%2F1/workflow"; got != want {
+		t.Fatalf("workitem workflow path = %q, want %q", got, want)
 	}
 }

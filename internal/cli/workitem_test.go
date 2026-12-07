@@ -69,6 +69,18 @@ func TestProjectAndWorkitemCommands(t *testing.T) {
 		t.Fatalf("unexpected detail: %+v", detail)
 	}
 
+	stdout, stderr, err = executeCommand(t, NewRootCommandWithOptions(opts), "--json", "issue", "status", "w1")
+	if err != nil {
+		t.Fatalf("expected issue status to succeed, got error: %v stderr=%s", err, stderr)
+	}
+	var statuses []app.WorkitemStatus
+	if err := json.Unmarshal([]byte(stdout), &statuses); err != nil {
+		t.Fatalf("expected workitem status JSON, got error: %v output=%s", err, stdout)
+	}
+	if len(statuses) != 1 || statuses[0].ID != "100005" || !workitems.statusCalled {
+		t.Fatalf("unexpected statuses: %+v called=%v", statuses, workitems.statusCalled)
+	}
+
 	_, stderr, err = executeCommand(t, NewRootCommandWithOptions(opts),
 		"workitem", "create", "--project", "p1", "--type", "task", "--title", "Task One", "--description", "Details", "--description-format", "markdown", "--assignee", "@me", "--dry-run")
 	if err != nil {
@@ -150,6 +162,31 @@ func TestIssueListDefaultsToCurrentRepositoryMapping(t *testing.T) {
 	}
 }
 
+func TestIssueListDotRepoResolvesCurrentRepositoryMapping(t *testing.T) {
+	workitems := &fakeWorkitemUseCase{
+		list: []app.WorkitemListItem{{ID: "w1", Title: "Task One", ProjectID: "p1"}},
+	}
+	resolver := &fakeRepoCurrentResolver{
+		current: app.CurrentRepository{ID: "6925918", Name: "yx-cli", Path: "org/yx-cli"},
+	}
+	opts := Options{
+		ConfigPath:          filepath.Join(t.TempDir(), "config.yaml"),
+		WorkitemUseCase:     workitems,
+		RepoCurrentResolver: resolver,
+	}
+
+	_, stderr, err := executeCommand(t, NewRootCommandWithOptions(opts), "issue", "list", "--repo", ".")
+	if err != nil {
+		t.Fatalf("expected issue list --repo . to resolve current repo, got error: %v stderr=%s", err, stderr)
+	}
+	if workitems.listInput.Repo != "6925918" {
+		t.Fatalf("expected issue list to use current repo id, got %+v", workitems.listInput)
+	}
+	if resolver.calls != 1 {
+		t.Fatalf("expected current repo resolver to be called once, got %d", resolver.calls)
+	}
+}
+
 func TestIssueListExplicitProjectDoesNotResolveCurrentRepository(t *testing.T) {
 	workitems := &fakeWorkitemUseCase{}
 	resolver := &fakeRepoCurrentResolver{
@@ -196,11 +233,13 @@ type fakeWorkitemUseCase struct {
 	projectCreated     app.ProjectMutationResult
 	updated            app.WorkitemMutationResult
 	deleted            app.WorkitemMutationResult
+	statuses           []app.WorkitemStatus
 	listInput          app.WorkitemListInput
 	projectCreateInput app.CreateProjectInput
 	createInput        app.CreateWorkitemInput
 	updateInput        app.UpdateWorkitemInput
 	deleteInput        app.DeleteWorkitemInput
+	statusCalled       bool
 }
 
 func (u *fakeWorkitemUseCase) ListProjects(ctx context.Context) ([]app.Project, error) {
@@ -222,6 +261,14 @@ func (u *fakeWorkitemUseCase) ListWorkitems(ctx context.Context, input app.Worki
 
 func (u *fakeWorkitemUseCase) GetWorkitem(ctx context.Context, id string) (app.WorkitemDetail, error) {
 	return u.detail, nil
+}
+
+func (u *fakeWorkitemUseCase) ListWorkitemStatuses(ctx context.Context, id string) ([]app.WorkitemStatus, error) {
+	u.statusCalled = true
+	if len(u.statuses) == 0 {
+		return []app.WorkitemStatus{{ID: "100005", Name: "待处理", DisplayName: "待处理", Default: true}}, nil
+	}
+	return u.statuses, nil
 }
 
 func (u *fakeWorkitemUseCase) CreateWorkitem(ctx context.Context, input app.CreateWorkitemInput) (app.WorkitemMutationResult, error) {
@@ -258,6 +305,10 @@ func (u *failingMappingWorkitemUseCase) ListWorkitems(ctx context.Context, input
 
 func (u *failingMappingWorkitemUseCase) GetWorkitem(ctx context.Context, id string) (app.WorkitemDetail, error) {
 	return app.WorkitemDetail{}, nil
+}
+
+func (u *failingMappingWorkitemUseCase) ListWorkitemStatuses(ctx context.Context, id string) ([]app.WorkitemStatus, error) {
+	return nil, nil
 }
 
 func (u *failingMappingWorkitemUseCase) CreateWorkitem(ctx context.Context, input app.CreateWorkitemInput) (app.WorkitemMutationResult, error) {

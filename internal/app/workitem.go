@@ -38,6 +38,22 @@ type WorkitemDetail struct {
 	Assignee  string `json:"assignee,omitempty"`
 }
 
+type WorkitemType struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	NameEn      string `json:"nameEn,omitempty"`
+	CategoryID  string `json:"categoryId,omitempty"`
+	DefaultType bool   `json:"defaultType,omitempty"`
+}
+
+type WorkitemStatus struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	NameEn      string `json:"nameEn,omitempty"`
+	DisplayName string `json:"displayName,omitempty"`
+	Default     bool   `json:"default,omitempty"`
+}
+
 type WorkitemListInput struct {
 	ProjectID string
 	Repo      string
@@ -101,6 +117,8 @@ type ProjectService interface {
 
 type WorkitemService interface {
 	ListWorkitems(ctx context.Context, projectID string) ([]WorkitemListItem, error)
+	ListWorkitemTypes(ctx context.Context, projectID, category string) ([]WorkitemType, error)
+	ListWorkitemStatuses(ctx context.Context, id string) ([]WorkitemStatus, error)
 	GetWorkitem(ctx context.Context, id string) (WorkitemDetail, error)
 	CreateWorkitem(ctx context.Context, input CreateWorkitemInput) (WorkitemDetail, error)
 	UpdateWorkitem(ctx context.Context, input UpdateWorkitemInput) (WorkitemDetail, error)
@@ -215,6 +233,13 @@ func (u *WorkitemUseCase) GetWorkitem(ctx context.Context, id string) (WorkitemD
 	return u.workitems.GetWorkitem(ctx, id)
 }
 
+func (u *WorkitemUseCase) ListWorkitemStatuses(ctx context.Context, id string) ([]WorkitemStatus, error) {
+	if id == "" {
+		return nil, fmt.Errorf("workitem id is required")
+	}
+	return u.workitems.ListWorkitemStatuses(ctx, id)
+}
+
 func (u *WorkitemUseCase) CreateWorkitem(ctx context.Context, input CreateWorkitemInput) (WorkitemMutationResult, error) {
 	if input.ProjectID == "" || input.Type == "" || input.Title == "" {
 		return WorkitemMutationResult{}, fmt.Errorf("project, type, and title are required")
@@ -238,6 +263,10 @@ func (u *WorkitemUseCase) CreateWorkitem(ctx context.Context, input CreateWorkit
 	if err != nil {
 		return WorkitemMutationResult{}, err
 	}
+	input, err = u.resolveCreateType(ctx, input)
+	if err != nil {
+		return WorkitemMutationResult{}, err
+	}
 	detail, err := u.workitems.CreateWorkitem(ctx, input)
 	if err != nil {
 		return WorkitemMutationResult{}, withMissingAssigneeHint(err)
@@ -253,6 +282,72 @@ func generateProjectCustomCode(now time.Time) string {
 		n /= 26
 	}
 	return string(code)
+}
+
+func (u *WorkitemUseCase) resolveCreateType(ctx context.Context, input CreateWorkitemInput) (CreateWorkitemInput, error) {
+	types, err := u.enabledWorkitemTypes(ctx, input.ProjectID)
+	if err != nil {
+		return CreateWorkitemInput{}, err
+	}
+	if len(types) == 0 {
+		return CreateWorkitemInput{}, fmt.Errorf("project %s has no enabled workitem types", input.ProjectID)
+	}
+
+	want := strings.ToLower(input.Type)
+	var categoryMatches []WorkitemType
+	for _, itemType := range types {
+		if strings.EqualFold(itemType.ID, input.Type) {
+			input.Type = itemType.ID
+			return input, nil
+		}
+		if strings.EqualFold(itemType.Name, input.Type) || strings.EqualFold(itemType.NameEn, input.Type) {
+			input.Type = itemType.ID
+			return input, nil
+		}
+		if strings.ToLower(itemType.CategoryID) == want {
+			categoryMatches = append(categoryMatches, itemType)
+		}
+	}
+	if len(categoryMatches) > 0 {
+		for _, itemType := range categoryMatches {
+			if itemType.DefaultType {
+				input.Type = itemType.ID
+				return input, nil
+			}
+		}
+		input.Type = categoryMatches[0].ID
+		return input, nil
+	}
+
+	return CreateWorkitemInput{}, fmt.Errorf("workitem type %q is not enabled in project %s; enabled types: %s", input.Type, input.ProjectID, formatWorkitemTypes(types))
+}
+
+func (u *WorkitemUseCase) enabledWorkitemTypes(ctx context.Context, projectID string) ([]WorkitemType, error) {
+	categories := []string{"Req", "Task", "Bug", "Request", "Topic", "Risk"}
+	var types []WorkitemType
+	for _, category := range categories {
+		categoryTypes, err := u.workitems.ListWorkitemTypes(ctx, projectID, category)
+		if err != nil {
+			return nil, err
+		}
+		types = append(types, categoryTypes...)
+	}
+	return types, nil
+}
+
+func formatWorkitemTypes(types []WorkitemType) string {
+	parts := make([]string, 0, len(types))
+	for _, itemType := range types {
+		label := itemType.Name
+		if itemType.NameEn != "" && itemType.NameEn != itemType.Name {
+			label += "/" + itemType.NameEn
+		}
+		if itemType.CategoryID != "" {
+			label += " (" + itemType.CategoryID + ")"
+		}
+		parts = append(parts, label)
+	}
+	return strings.Join(parts, ", ")
 }
 
 func (u *WorkitemUseCase) UpdateWorkitem(ctx context.Context, input UpdateWorkitemInput) (WorkitemMutationResult, error) {
@@ -278,6 +373,10 @@ func (u *WorkitemUseCase) UpdateWorkitem(ctx context.Context, input UpdateWorkit
 		return WorkitemMutationResult{DryRun: true, Summary: summary}, nil
 	}
 	input, err = u.resolveUpdateAssignee(ctx, input)
+	if err != nil {
+		return WorkitemMutationResult{}, err
+	}
+	input, err = u.resolveUpdateStatus(ctx, input)
 	if err != nil {
 		return WorkitemMutationResult{}, err
 	}
@@ -310,6 +409,44 @@ func (u *WorkitemUseCase) resolveUpdateAssignee(ctx context.Context, input Updat
 	}
 	input.Assignee = assignee
 	return input, nil
+}
+
+func (u *WorkitemUseCase) resolveUpdateStatus(ctx context.Context, input UpdateWorkitemInput) (UpdateWorkitemInput, error) {
+	if input.Status == "" {
+		return input, nil
+	}
+	statuses, err := u.workitems.ListWorkitemStatuses(ctx, input.ID)
+	if err != nil {
+		return UpdateWorkitemInput{}, err
+	}
+	for _, status := range statuses {
+		if strings.EqualFold(status.ID, input.Status) ||
+			strings.EqualFold(status.Name, input.Status) ||
+			strings.EqualFold(status.NameEn, input.Status) ||
+			strings.EqualFold(status.DisplayName, input.Status) {
+			input.Status = status.ID
+			return input, nil
+		}
+	}
+	return UpdateWorkitemInput{}, fmt.Errorf("workitem status %q is not available for %s; available statuses: %s", input.Status, input.ID, formatWorkitemStatuses(statuses))
+}
+
+func formatWorkitemStatuses(statuses []WorkitemStatus) string {
+	parts := make([]string, 0, len(statuses))
+	for _, status := range statuses {
+		label := status.DisplayName
+		if label == "" {
+			label = status.Name
+		}
+		if status.NameEn != "" && status.NameEn != label {
+			label += "/" + status.NameEn
+		}
+		if status.ID != "" {
+			label += " (" + status.ID + ")"
+		}
+		parts = append(parts, label)
+	}
+	return strings.Join(parts, ", ")
 }
 
 func withMissingAssigneeHint(err error) error {

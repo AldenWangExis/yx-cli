@@ -35,10 +35,22 @@ func (p projexPaths) workitemsSearchPath() string {
 	return p.orgPath("/workitems:search")
 }
 
+func (p projexPaths) workitemTypesPath() string {
+	return p.orgPath("/workitemTypes")
+}
+
+func (p projexPaths) projectWorkitemTypesPath(projectID string) string {
+	return p.orgPath("/projects/" + url.PathEscape(projectID) + "/workitemTypes")
+}
+
 func (p projexPaths) workitemsPath() string {
 	return p.orgPath("/workitems")
 }
 
 func (p projexPaths) workitemPath(id string) string {
 	return p.orgPath("/workitems/" + url.PathEscape(id))
+}
+
+func (p projexPaths) workitemWorkflowPath(id string) string {
+	return p.orgPath("/workitems/" + url.PathEscape(id) + "/workflow")
 }
