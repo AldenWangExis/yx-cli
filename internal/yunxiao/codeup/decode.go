@@ -76,20 +76,33 @@ type repositoryMemberResponse struct {
 	} `json:"user"`
 }
 
+// changeRequestResponse follows Codeup change request payloads: the MR number is
+// localId (there is no id field), detailUrl is the MR page, and webUrl is the
+// repository page. List responses carry state; detail responses carry status.
 type changeRequestResponse struct {
-	ID           int64  `json:"id"`
 	LocalID      int64  `json:"localId"`
 	Title        string `json:"title"`
 	State        string `json:"state"`
+	Status       string `json:"status"`
 	SourceBranch string `json:"sourceBranch"`
 	TargetBranch string `json:"targetBranch"`
-	WebURL       string `json:"webUrl"`
+	DetailURL    string `json:"detailUrl"`
+	Description  string `json:"description"`
 }
 
+// changeRequestCreateRequest: Codeup rejects creation without numeric
+// source/target project IDs, even when the repository is in the URL.
+// createFrom must be WEB: COMMAND_LINE is reserved for `git push -o` and fails
+// with "source commit can not be null".
 type changeRequestCreateRequest struct {
-	SourceBranch string `json:"sourceBranch"`
-	TargetBranch string `json:"targetBranch"`
-	Title        string `json:"title"`
+	Title           string   `json:"title"`
+	Description     string   `json:"description,omitempty"`
+	SourceBranch    string   `json:"sourceBranch"`
+	SourceProjectID int64    `json:"sourceProjectId"`
+	TargetBranch    string   `json:"targetBranch"`
+	TargetProjectID int64    `json:"targetProjectId"`
+	ReviewerUserIDs []string `json:"reviewerUserIds,omitempty"`
+	CreateFrom      string   `json:"createFrom"`
 }
 
 func decodeRepositories(data []byte) ([]app.RepositoryListItem, int, error) {
@@ -315,11 +328,12 @@ func decodeChangeRequests(data []byte) ([]app.MergeRequestListItem, error) {
 	items := make([]app.MergeRequestListItem, 0, len(response))
 	for _, mr := range response {
 		items = append(items, app.MergeRequestListItem{
-			ID:           formatChangeRequestID(firstNonZero(mr.ID, mr.LocalID)),
+			ID:           formatChangeRequestID(mr.LocalID),
 			Title:        mr.Title,
 			State:        mr.State,
 			SourceBranch: mr.SourceBranch,
 			TargetBranch: mr.TargetBranch,
+			WebURL:       mr.DetailURL,
 		})
 	}
 	return items, nil
@@ -331,12 +345,13 @@ func decodeChangeRequest(data []byte) (app.MergeRequestDetail, error) {
 		return app.MergeRequestDetail{}, fmt.Errorf("decode change request: %w", err)
 	}
 	return app.MergeRequestDetail{
-		ID:           formatChangeRequestID(response.ID),
+		ID:           formatChangeRequestID(response.LocalID),
 		Title:        response.Title,
-		State:        response.State,
+		State:        firstNonEmpty(response.Status, response.State),
 		SourceBranch: response.SourceBranch,
 		TargetBranch: response.TargetBranch,
-		WebURL:       response.WebURL,
+		WebURL:       response.DetailURL,
+		Description:  response.Description,
 	}, nil
 }
 
@@ -345,15 +360,6 @@ func formatChangeRequestID(id int64) string {
 		return ""
 	}
 	return strconv.FormatInt(id, 10)
-}
-
-func firstNonZero(values ...int64) int64 {
-	for _, value := range values {
-		if value != 0 {
-			return value
-		}
-	}
-	return 0
 }
 
 func firstNonEmpty(values ...string) string {

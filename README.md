@@ -179,11 +179,13 @@ Merge requests:
 yx mr list --repo <repo>
 yx mr view <mr-id> --repo <repo>
 yx mr create --repo <repo> --source feat/a --target main --title "Add feature" --dry-run
+yx mr create --source feat/a --target main --title "Add feature" \
+  --description-file body.md --reviewer <user-id> --reviewer <user-id> --yes
 yx mr merge <mr-id> --repo <repo> --yes
 yx mr close <mr-id> --repo <repo> --dry-run
 ```
 
-`yx pr ...` is an alias for `yx mr ...`.
+`yx pr ...` is an alias for `yx mr ...`. `--repo` accepts a numeric repository ID or a path; paths are resolved to the numeric ID that Codeup requires. Reviewers are organization `USER_ID` values from `yx member search`. `mr view`, `mr create`, and `--json mr list` include the MR page URL (`webUrl`).
 
 Projects, members, and work items:
 

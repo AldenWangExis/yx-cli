@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/AldenWangExis/yx-cli/internal/app"
 	"github.com/AldenWangExis/yx-cli/internal/yunxiao"
@@ -20,14 +21,42 @@ func NewChangeRequestAdapter(config yunxiao.ClientConfig) *ChangeRequestAdapter 
 }
 
 func (a *ChangeRequestAdapter) ListMergeRequests(ctx context.Context, repo string) ([]app.MergeRequestListItem, error) {
+	projectID, err := a.projectID(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	// The organization-level list only filters by projectIds; any other key is
+	// ignored and returns change requests from every repository.
 	query := url.Values{}
-	query.Set("repositoryId", repo)
+	query.Set("projectIds", strconv.FormatInt(projectID, 10))
 	paths := newCodeupPaths(a.client)
 	data, err := a.client.DoJSON(ctx, http.MethodGet, paths.organizationChangeRequestsPath(), query, nil)
 	if err != nil {
 		return nil, err
 	}
 	return decodeChangeRequests(data)
+}
+
+// projectID returns the numeric repository ID Codeup needs in query and body
+// fields. Path-style identifiers are resolved through the repository API.
+func (a *ChangeRequestAdapter) projectID(ctx context.Context, repo string) (int64, error) {
+	if id, err := strconv.ParseInt(repo, 10, 64); err == nil {
+		return id, nil
+	}
+	paths := newCodeupPaths(a.client)
+	data, err := a.client.DoJSON(ctx, http.MethodGet, paths.repositoryPath(repo), nil, nil)
+	if err != nil {
+		return 0, fmt.Errorf("resolve repository %s: %w", repo, err)
+	}
+	detail, err := decodeRepository(data)
+	if err != nil {
+		return 0, err
+	}
+	id, err := strconv.ParseInt(detail.ID, 10, 64)
+	if err != nil || id == 0 {
+		return 0, fmt.Errorf("resolve repository %s: missing numeric id", repo)
+	}
+	return id, nil
 }
 
 func (a *ChangeRequestAdapter) GetMergeRequest(ctx context.Context, repo, id string) (app.MergeRequestDetail, error) {
@@ -40,10 +69,19 @@ func (a *ChangeRequestAdapter) GetMergeRequest(ctx context.Context, repo, id str
 }
 
 func (a *ChangeRequestAdapter) CreateMergeRequest(ctx context.Context, input app.CreateMergeRequestInput) (app.MergeRequestDetail, error) {
+	projectID, err := a.projectID(ctx, input.Repo)
+	if err != nil {
+		return app.MergeRequestDetail{}, err
+	}
 	body, err := json.Marshal(changeRequestCreateRequest{
-		SourceBranch: input.SourceBranch,
-		TargetBranch: input.TargetBranch,
-		Title:        input.Title,
+		Title:           input.Title,
+		Description:     input.Description,
+		SourceBranch:    input.SourceBranch,
+		SourceProjectID: projectID,
+		TargetBranch:    input.TargetBranch,
+		TargetProjectID: projectID,
+		ReviewerUserIDs: input.Reviewers,
+		CreateFrom:      "WEB",
 	})
 	if err != nil {
 		return app.MergeRequestDetail{}, fmt.Errorf("encode change request: %w", err)

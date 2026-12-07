@@ -21,24 +21,26 @@ func TestChangeRequestAdapterListGetCreateMerge(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/oapi/v1/codeup/organizations/org-1/changeRequests" && r.URL.Query().Get("repositoryId") == "repo-1":
-			_, _ = w.Write([]byte(`[{"id":11,"title":"Add feature","state":"opened","sourceBranch":"feat","targetBranch":"main"}]`))
-		case r.Method == http.MethodGet && r.URL.Path == "/oapi/v1/codeup/organizations/org-1/repositories/repo-1/changeRequests/11":
-			_, _ = w.Write([]byte(`{"id":11,"title":"Add feature","state":"opened","sourceBranch":"feat","targetBranch":"main","webUrl":"https://example.com/mr/11"}`))
-		case r.Method == http.MethodPost && r.URL.Path == "/oapi/v1/codeup/organizations/org-1/repositories/repo-1/changeRequests":
+		// Shapes below mirror real Codeup responses: list/detail carry localId (no id), detailUrl is the MR page, webUrl is the repo page.
+		case r.Method == http.MethodGet && r.URL.Path == "/oapi/v1/codeup/organizations/org-1/changeRequests" && r.URL.Query().Get("projectIds") == "101":
+			_, _ = w.Write([]byte(`[{"localId":11,"projectId":101,"title":"Add feature","state":"UNDER_REVIEW","sourceBranch":"feat","targetBranch":"main","detailUrl":"https://example.com/repo/change/11","webUrl":"https://example.com/repo"}]`))
+		case r.Method == http.MethodGet && r.URL.Path == "/oapi/v1/codeup/organizations/org-1/repositories/101/changeRequests/11":
+			// Detail responses name the field status; list responses name it state.
+			_, _ = w.Write([]byte(`{"localId":11,"projectId":101,"title":"Add feature","status":"UNDER_REVIEW","sourceBranch":"feat","targetBranch":"main","detailUrl":"https://example.com/repo/change/11","description":"why"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/oapi/v1/codeup/organizations/org-1/repositories/101/changeRequests":
 			body := make([]byte, r.ContentLength)
 			_, _ = r.Body.Read(body)
 			createBody = string(body)
 			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"id":12,"title":"Add feature","state":"opened","sourceBranch":"feat","targetBranch":"main"}`))
-		case r.Method == http.MethodPost && r.URL.Path == "/oapi/v1/codeup/organizations/org-1/repositories/repo-1/changeRequests/11/merge":
+			_, _ = w.Write([]byte(`{"localId":12,"projectId":101,"title":"Add feature","state":"UNDER_REVIEW","sourceBranch":"feat","targetBranch":"main","detailUrl":"https://example.com/repo/change/12"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/oapi/v1/codeup/organizations/org-1/repositories/101/changeRequests/11/merge":
 			mergeCalls++
-			_, _ = w.Write([]byte(`{"id":11,"title":"Add feature","state":"merged","sourceBranch":"feat","targetBranch":"main"}`))
-		case r.Method == http.MethodPost && r.URL.Path == "/oapi/v1/codeup/organizations/org-1/repositories/repo-1/changeRequests/11/close":
+			_, _ = w.Write([]byte(`{"localId":11,"title":"Add feature","state":"MERGED","sourceBranch":"feat","targetBranch":"main"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/oapi/v1/codeup/organizations/org-1/repositories/101/changeRequests/11/close":
 			closeCalls++
-			_, _ = w.Write([]byte(`{"id":11,"title":"Add feature","state":"closed","sourceBranch":"feat","targetBranch":"main"}`))
+			_, _ = w.Write([]byte(`{"localId":11,"title":"Add feature","state":"CLOSED","sourceBranch":"feat","targetBranch":"main"}`))
 		default:
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+			t.Fatalf("unexpected request: %s %s?%s", r.Method, r.URL.Path, r.URL.RawQuery)
 		}
 	}))
 	defer server.Close()
@@ -50,58 +52,103 @@ func TestChangeRequestAdapterListGetCreateMerge(t *testing.T) {
 		Region:         "center",
 	})
 
-	listed, err := adapter.ListMergeRequests(context.Background(), "repo-1")
+	listed, err := adapter.ListMergeRequests(context.Background(), "101")
 	if err != nil {
 		t.Fatalf("expected list to succeed, got: %v", err)
 	}
-	if len(listed) != 1 || listed[0].ID != "11" {
+	if len(listed) != 1 || listed[0].ID != "11" || listed[0].WebURL != "https://example.com/repo/change/11" {
 		t.Fatalf("unexpected listed MRs: %+v", listed)
 	}
 
-	detail, err := adapter.GetMergeRequest(context.Background(), "repo-1", "11")
+	detail, err := adapter.GetMergeRequest(context.Background(), "101", "11")
 	if err != nil {
 		t.Fatalf("expected get to succeed, got: %v", err)
 	}
-	if detail.WebURL != "https://example.com/mr/11" {
+	if detail.ID != "11" || detail.State != "UNDER_REVIEW" || detail.Description != "why" {
+		t.Fatalf("unexpected detail: %+v", detail)
+	}
+	if detail.WebURL != "https://example.com/repo/change/11" {
 		t.Fatalf("unexpected web URL: %q", detail.WebURL)
 	}
 
 	created, err := adapter.CreateMergeRequest(context.Background(), app.CreateMergeRequestInput{
-		Repo:         "repo-1",
+		Repo:         "101",
 		SourceBranch: "feat",
 		TargetBranch: "main",
 		Title:        "Add feature",
+		Description:  "why",
+		Reviewers:    []string{"user-a", "user-b"},
 	})
 	if err != nil {
 		t.Fatalf("expected create to succeed, got: %v", err)
 	}
-	if created.ID != "12" {
+	if created.ID != "12" || created.WebURL != "https://example.com/repo/change/12" {
 		t.Fatalf("unexpected created MR: %+v", created)
 	}
-	if !strings.Contains(createBody, `"sourceBranch":"feat"`) || !strings.Contains(createBody, `"targetBranch":"main"`) {
-		t.Fatalf("unexpected create body: %s", createBody)
+	for _, want := range []string{
+		`"sourceBranch":"feat"`, `"targetBranch":"main"`,
+		`"sourceProjectId":101`, `"targetProjectId":101`,
+		`"description":"why"`, `"reviewerUserIds":["user-a","user-b"]`,
+		`"createFrom":"WEB"`,
+	} {
+		if !strings.Contains(createBody, want) {
+			t.Fatalf("create body missing %s: %s", want, createBody)
+		}
 	}
 
-	merged, err := adapter.MergeMergeRequest(context.Background(), "repo-1", "11")
+	merged, err := adapter.MergeMergeRequest(context.Background(), "101", "11")
 	if err != nil {
 		t.Fatalf("expected merge to succeed, got: %v", err)
 	}
-	if merged.State != "merged" {
-		t.Fatalf("expected merged state, got %q", merged.State)
+	if merged.State != "MERGED" || merged.ID != "11" {
+		t.Fatalf("unexpected merged MR: %+v", merged)
 	}
 	if mergeCalls != 1 {
 		t.Fatalf("expected one merge POST, got %d", mergeCalls)
 	}
 
-	closed, err := adapter.CloseMergeRequest(context.Background(), "repo-1", "11")
+	closed, err := adapter.CloseMergeRequest(context.Background(), "101", "11")
 	if err != nil {
 		t.Fatalf("expected close to succeed, got: %v", err)
 	}
-	if closed.State != "closed" {
+	if closed.State != "CLOSED" {
 		t.Fatalf("expected closed state, got %q", closed.State)
 	}
 	if closeCalls != 1 {
 		t.Fatalf("expected one close POST, got %d", closeCalls)
+	}
+}
+
+func TestChangeRequestAdapterCreateResolvesRepositoryPathToProjectID(t *testing.T) {
+	var createBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.EscapedPath() == "/oapi/v1/codeup/organizations/org-1/repositories/org-1%2Fdemo":
+			_, _ = w.Write([]byte(`{"id":101,"name":"demo","pathWithNamespace":"org-1/demo"}`))
+		case r.Method == http.MethodPost && r.URL.EscapedPath() == "/oapi/v1/codeup/organizations/org-1/repositories/org-1%2Fdemo/changeRequests":
+			body := make([]byte, r.ContentLength)
+			_, _ = r.Body.Read(body)
+			createBody = string(body)
+			_, _ = w.Write([]byte(`{"localId":12,"title":"Add feature","state":"UNDER_REVIEW"}`))
+		default:
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.EscapedPath())
+		}
+	}))
+	defer server.Close()
+
+	adapter := NewChangeRequestAdapter(yunxiao.ClientConfig{BaseURL: server.URL, Token: "t", OrganizationID: "org-1", Region: "center"})
+	_, err := adapter.CreateMergeRequest(context.Background(), app.CreateMergeRequestInput{
+		Repo: "org-1/demo", SourceBranch: "feat", TargetBranch: "main", Title: "Add feature",
+	})
+	if err != nil {
+		t.Fatalf("expected create to succeed, got: %v", err)
+	}
+	if !strings.Contains(createBody, `"sourceProjectId":101`) || !strings.Contains(createBody, `"targetProjectId":101`) {
+		t.Fatalf("expected resolved project IDs, got: %s", createBody)
+	}
+	if strings.Contains(createBody, `"description"`) || strings.Contains(createBody, `"reviewerUserIds"`) {
+		t.Fatalf("optional fields should be omitted when empty: %s", createBody)
 	}
 }
 
@@ -121,7 +168,7 @@ func TestChangeRequestAdapterDoesNotRetryNonIdempotentPost(t *testing.T) {
 	})
 
 	_, err := adapter.CreateMergeRequest(context.Background(), app.CreateMergeRequestInput{
-		Repo:         "repo-1",
+		Repo:         "101",
 		SourceBranch: "feat",
 		TargetBranch: "main",
 		Title:        "Add feature",
@@ -149,7 +196,7 @@ func TestChangeRequestAdapterErrorsDoNotLeakToken(t *testing.T) {
 		Region:         "center",
 	})
 
-	_, err := adapter.ListMergeRequests(context.Background(), "repo-1")
+	_, err := adapter.ListMergeRequests(context.Background(), "101")
 	if err == nil {
 		t.Fatal("expected API error")
 	}
