@@ -14,6 +14,7 @@ type MergeRequestUseCase interface {
 	ListMergeRequests(ctx context.Context, repo string) ([]app.MergeRequestListItem, error)
 	GetMergeRequest(ctx context.Context, repo, id string) (app.MergeRequestDetail, error)
 	CreateMergeRequest(ctx context.Context, input app.CreateMergeRequestInput) (app.MergeRequestMutationResult, error)
+	EditMergeRequest(ctx context.Context, input app.EditMergeRequestInput) (app.MergeRequestMutationResult, error)
 	MergeMergeRequest(ctx context.Context, input app.MergeMergeRequestInput) (app.MergeRequestMutationResult, error)
 	CloseMergeRequest(ctx context.Context, input app.CloseMergeRequestInput) (app.MergeRequestMutationResult, error)
 }
@@ -23,11 +24,12 @@ func newMergeRequestCommand(opts Options, use string) *cobra.Command {
 		Use:     use,
 		Short:   "Manage Codeup merge requests",
 		Long:    "Manage Codeup merge requests for a repository.",
-		Example: fmt.Sprintf("  yx %s list\n  yx %s list --repo <repo>\n  yx %s view <mr-id>\n  yx %s create --source feat/a --target master --title \"Add feature\" --dry-run\n  yx %s merge <mr-id> --yes\n  yx %s close <mr-id> --dry-run", use, use, use, use, use, use),
+		Example: fmt.Sprintf("  yx %s list\n  yx %s list --repo <repo>\n  yx %s view <mr-id>\n  yx %s create --source feat/a --target master --title \"Add feature\" --dry-run\n  yx %s edit <mr-id> --description-file body.md --dry-run\n  yx %s merge <mr-id> --yes\n  yx %s close <mr-id> --dry-run", use, use, use, use, use, use, use),
 	}
 	cmd.AddCommand(newMRListCommand(opts))
 	cmd.AddCommand(newMRViewCommand(opts))
 	cmd.AddCommand(newMRCreateCommand(opts))
+	cmd.AddCommand(newMREditCommand(opts))
 	cmd.AddCommand(newMRMergeCommand(opts))
 	cmd.AddCommand(newMRCloseCommand(opts))
 	return cmd
@@ -111,13 +113,13 @@ func newMRCreateCommand(opts Options) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if descriptionFile != "" {
 				if input.Description != "" {
-					return fmt.Errorf("use either --description or --description-file, not both")
+					return errDescriptionFlags
 				}
-				data, err := os.ReadFile(descriptionFile)
+				description, err := readDescriptionFile(descriptionFile)
 				if err != nil {
-					return fmt.Errorf("read description file: %w", err)
+					return err
 				}
-				input.Description = string(data)
+				input.Description = description
 			}
 			repoID, err := resolveRepositoryID(cmd, opts, input.Repo)
 			if err != nil {
@@ -142,6 +144,67 @@ func newMRCreateCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&input.Description, "description", "", "merge request description (markdown)")
 	cmd.Flags().StringVar(&descriptionFile, "description-file", "", "read merge request description from a file")
 	cmd.Flags().StringSliceVar(&input.Reviewers, "reviewer", nil, "reviewer USER_ID; repeat or comma-separate (see yx member search)")
+	cmd.Flags().BoolVar(&input.DryRun, "dry-run", false, "show intended operation without writing")
+	cmd.Flags().BoolVar(&input.Yes, "yes", false, "skip confirmation")
+	return cmd
+}
+
+var errDescriptionFlags = fmt.Errorf("use either --description or --description-file, not both")
+
+func readDescriptionFile(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read description file: %w", err)
+	}
+	return string(data), nil
+}
+
+func newMREditCommand(opts Options) *cobra.Command {
+	var input app.EditMergeRequestInput
+	var title, description, descriptionFile string
+	cmd := &cobra.Command{
+		Use:     "edit <mr-id>",
+		Short:   "Edit a merge request title or description",
+		Example: "  yx mr edit 1 --description-file body.md --dry-run\n  yx pr edit 1 --repo 6925595 --title \"New title\" --yes",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			input.ID = args[0]
+			flags := cmd.Flags()
+			if flags.Changed("title") {
+				input.Title = &title
+			}
+			switch {
+			case flags.Changed("description") && descriptionFile != "":
+				return errDescriptionFlags
+			case flags.Changed("description"):
+				input.Description = &description
+			case descriptionFile != "":
+				text, err := readDescriptionFile(descriptionFile)
+				if err != nil {
+					return err
+				}
+				input.Description = &text
+			}
+			repoID, err := resolveRepositoryID(cmd, opts, input.Repo)
+			if err != nil {
+				return err
+			}
+			input.Repo = repoID
+			useCase, err := opts.mergeRequestUseCase(ContextFromCommand(cmd))
+			if err != nil {
+				return err
+			}
+			result, err := useCase.EditMergeRequest(cmd.Context(), input)
+			if err != nil {
+				return err
+			}
+			return renderMutationResult(cmd, result)
+		},
+	}
+	cmd.Flags().StringVar(&input.Repo, "repo", "", "repository identifier")
+	cmd.Flags().StringVar(&title, "title", "", "new merge request title")
+	cmd.Flags().StringVar(&description, "description", "", "new merge request description (markdown); replaces the old one")
+	cmd.Flags().StringVar(&descriptionFile, "description-file", "", "read the new description from a file; replaces the old one")
 	cmd.Flags().BoolVar(&input.DryRun, "dry-run", false, "show intended operation without writing")
 	cmd.Flags().BoolVar(&input.Yes, "yes", false, "skip confirmation")
 	return cmd

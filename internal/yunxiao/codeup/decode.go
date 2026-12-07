@@ -105,6 +105,11 @@ type changeRequestCreateRequest struct {
 	CreateFrom      string   `json:"createFrom"`
 }
 
+type changeRequestUpdateRequest struct {
+	Title       *string `json:"title,omitempty"`
+	Description *string `json:"description,omitempty"`
+}
+
 func decodeRepositories(data []byte) ([]app.RepositoryListItem, int, error) {
 	var response []repositoryResponse
 	if err := json.Unmarshal(data, &response); err != nil {

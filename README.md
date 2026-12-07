@@ -181,6 +181,7 @@ yx mr view <mr-id> --repo <repo>
 yx mr create --repo <repo> --source feat/a --target main --title "Add feature" --dry-run
 yx mr create --source feat/a --target main --title "Add feature" \
   --description-file body.md --reviewer <user-id> --reviewer <user-id> --yes
+yx mr edit <mr-id> --description-file body.md --dry-run   # replaces title/description; omitted fields stay
 yx mr merge <mr-id> --repo <repo> --yes
 yx mr close <mr-id> --repo <repo> --dry-run
 ```

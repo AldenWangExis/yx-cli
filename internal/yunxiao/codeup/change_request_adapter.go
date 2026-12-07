@@ -94,6 +94,20 @@ func (a *ChangeRequestAdapter) CreateMergeRequest(ctx context.Context, input app
 	return decodeChangeRequest(data)
 }
 
+// EditMergeRequest updates title/description with PUT, then reads the MR back:
+// the PUT response does not carry the change request fields.
+func (a *ChangeRequestAdapter) EditMergeRequest(ctx context.Context, input app.EditMergeRequestInput) (app.MergeRequestDetail, error) {
+	body, err := json.Marshal(changeRequestUpdateRequest{Title: input.Title, Description: input.Description})
+	if err != nil {
+		return app.MergeRequestDetail{}, fmt.Errorf("encode change request update: %w", err)
+	}
+	paths := newCodeupPaths(a.client)
+	if _, err := a.client.DoJSON(ctx, http.MethodPut, paths.changeRequestPath(input.Repo, input.ID), nil, body); err != nil {
+		return app.MergeRequestDetail{}, err
+	}
+	return a.GetMergeRequest(ctx, input.Repo, input.ID)
+}
+
 func (a *ChangeRequestAdapter) MergeMergeRequest(ctx context.Context, repo, id string) (app.MergeRequestDetail, error) {
 	paths := newCodeupPaths(a.client)
 	data, err := a.client.DoJSON(ctx, http.MethodPost, paths.changeRequestMergePath(repo, id), nil, []byte(`{}`))

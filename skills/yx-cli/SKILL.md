@@ -178,6 +178,8 @@ yx mr create --source <branch> --target <base> --title "<title>" --description-f
 yx mr create --source <branch> --target <base> --title "<title>" --description-file body.md --reviewer <user-id> --reviewer <user-id> --yes
 ```
 
+To change an existing MR's title or description, use `yx mr edit <mr-id> --title ... | --description-file body.md`; the description is replaced, not appended, so pass the full text. Dry-run first.
+
 The source branch must already be pushed to Codeup. The created MR's page URL is in the `URL` column (`webUrl` with `--json`); use it when another system asks for the MR link.
 
 Close, not delete, merge requests:

@@ -40,6 +40,16 @@ type CreateMergeRequestInput struct {
 	Yes       bool
 }
 
+// EditMergeRequestInput changes only the fields that are set (nil = keep).
+type EditMergeRequestInput struct {
+	Repo        string
+	ID          string
+	Title       *string
+	Description *string
+	DryRun      bool
+	Yes         bool
+}
+
 type MergeMergeRequestInput struct {
 	Repo   string
 	ID     string
@@ -64,6 +74,7 @@ type MergeRequestService interface {
 	ListMergeRequests(ctx context.Context, repo string) ([]MergeRequestListItem, error)
 	GetMergeRequest(ctx context.Context, repo, id string) (MergeRequestDetail, error)
 	CreateMergeRequest(ctx context.Context, input CreateMergeRequestInput) (MergeRequestDetail, error)
+	EditMergeRequest(ctx context.Context, input EditMergeRequestInput) (MergeRequestDetail, error)
 	MergeMergeRequest(ctx context.Context, repo, id string) (MergeRequestDetail, error)
 	CloseMergeRequest(ctx context.Context, repo, id string) (MergeRequestDetail, error)
 }
@@ -104,6 +115,38 @@ func (u *MergeRequestUseCase) CreateMergeRequest(ctx context.Context, input Crea
 		return MergeRequestMutationResult{DryRun: true, Summary: summary}, nil
 	}
 	detail, err := u.service.CreateMergeRequest(ctx, input)
+	if err != nil {
+		return MergeRequestMutationResult{}, err
+	}
+	return MergeRequestMutationResult{MergeRequest: detail}, nil
+}
+
+func (u *MergeRequestUseCase) EditMergeRequest(ctx context.Context, input EditMergeRequestInput) (MergeRequestMutationResult, error) {
+	if input.Repo == "" || input.ID == "" {
+		return MergeRequestMutationResult{}, fmt.Errorf("repo and merge request id are required")
+	}
+	var changes []string
+	if input.Title != nil {
+		if *input.Title == "" {
+			return MergeRequestMutationResult{}, fmt.Errorf("title cannot be empty")
+		}
+		changes = append(changes, fmt.Sprintf("title %q", *input.Title))
+	}
+	if input.Description != nil {
+		changes = append(changes, fmt.Sprintf("description (%d chars)", utf8.RuneCountInString(*input.Description)))
+	}
+	if len(changes) == 0 {
+		return MergeRequestMutationResult{}, fmt.Errorf("nothing to edit: pass --title, --description, or --description-file")
+	}
+	summary := fmt.Sprintf("edit merge request %s in %s: %s", input.ID, input.Repo, strings.Join(changes, ", "))
+	decision, err := safety.Decide(safety.Request{Summary: summary, DryRun: input.DryRun, Yes: input.Yes}, u.safety)
+	if err != nil {
+		return MergeRequestMutationResult{}, err
+	}
+	if decision.DryRun {
+		return MergeRequestMutationResult{DryRun: true, Summary: summary}, nil
+	}
+	detail, err := u.service.EditMergeRequest(ctx, input)
 	if err != nil {
 		return MergeRequestMutationResult{}, err
 	}

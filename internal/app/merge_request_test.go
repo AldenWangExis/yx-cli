@@ -174,7 +174,39 @@ func TestMergeRequestUseCaseInteractiveConfirmation(t *testing.T) {
 	}
 }
 
+func TestMergeRequestUseCaseEditsOnlyGivenFields(t *testing.T) {
+	service := &fakeMergeRequestService{}
+	useCase := NewMergeRequestUseCase(service, safety.Environment{})
+
+	if _, err := useCase.EditMergeRequest(context.Background(), EditMergeRequestInput{Repo: "repo-1", ID: "7", Yes: true}); err == nil {
+		t.Fatal("expected edit without title or description to fail")
+	}
+
+	description := "new body"
+	result, err := useCase.EditMergeRequest(context.Background(), EditMergeRequestInput{
+		Repo: "repo-1", ID: "7", Description: &description, DryRun: true,
+	})
+	if err != nil {
+		t.Fatalf("expected dry-run to succeed, got: %v", err)
+	}
+	if !result.DryRun || result.Summary != "edit merge request 7 in repo-1: description (8 chars)" || service.editCalled {
+		t.Fatalf("unexpected dry-run result: %+v called=%v", result, service.editCalled)
+	}
+
+	result, err = useCase.EditMergeRequest(context.Background(), EditMergeRequestInput{
+		Repo: "repo-1", ID: "7", Description: &description, Yes: true,
+	})
+	if err != nil {
+		t.Fatalf("expected edit to succeed, got: %v", err)
+	}
+	if !service.editCalled || service.editInput.Title != nil || *service.editInput.Description != "new body" || result.MergeRequest.ID != "7" {
+		t.Fatalf("unexpected edit: %+v input=%+v", result, service.editInput)
+	}
+}
+
 type fakeMergeRequestService struct {
+	editCalled   bool
+	editInput    EditMergeRequestInput
 	list         []MergeRequestListItem
 	detail       MergeRequestDetail
 	created      MergeRequestDetail
@@ -201,6 +233,12 @@ func (s *fakeMergeRequestService) CreateMergeRequest(ctx context.Context, input 
 		return MergeRequestDetail{ID: "1", Title: input.Title, State: "opened"}, nil
 	}
 	return s.created, nil
+}
+
+func (s *fakeMergeRequestService) EditMergeRequest(ctx context.Context, input EditMergeRequestInput) (MergeRequestDetail, error) {
+	s.editCalled = true
+	s.editInput = input
+	return MergeRequestDetail{ID: input.ID}, nil
 }
 
 func (s *fakeMergeRequestService) MergeMergeRequest(ctx context.Context, repo, id string) (MergeRequestDetail, error) {

@@ -218,7 +218,36 @@ func TestMRListReportsCurrentRepositoryResolutionError(t *testing.T) {
 	}
 }
 
+func TestMREditReadsDescriptionFileAndKeepsTitleUnset(t *testing.T) {
+	mrs := &fakeMergeRequestUseCase{}
+	opts := Options{ConfigPath: filepath.Join(t.TempDir(), "config.yaml"), MergeRequestUseCase: mrs}
+	descriptionPath := filepath.Join(t.TempDir(), "body.md")
+	if err := os.WriteFile(descriptionPath, []byte("new body"), 0o600); err != nil {
+		t.Fatalf("write description: %v", err)
+	}
+
+	_, stderr, err := executeCommand(t, NewRootCommandWithOptions(opts),
+		"mr", "edit", "7", "--repo", "repo-1", "--description-file", descriptionPath, "--dry-run")
+	if err != nil {
+		t.Fatalf("expected mr edit to succeed, got error: %v stderr=%s", err, stderr)
+	}
+	in := mrs.editInput
+	if in.ID != "7" || in.Repo != "repo-1" || !in.DryRun || in.Title != nil || in.Description == nil || *in.Description != "new body" {
+		t.Fatalf("unexpected edit input: %+v", in)
+	}
+
+	_, _, err = executeCommand(t, NewRootCommandWithOptions(opts),
+		"pr", "edit", "7", "--repo", "repo-1", "--title", "New title", "--dry-run")
+	if err != nil {
+		t.Fatalf("expected pr edit --title to succeed, got: %v", err)
+	}
+	if mrs.editInput.Title == nil || *mrs.editInput.Title != "New title" || mrs.editInput.Description != nil {
+		t.Fatalf("unexpected edit input: %+v", mrs.editInput)
+	}
+}
+
 type fakeMergeRequestUseCase struct {
+	editInput   app.EditMergeRequestInput
 	list        []app.MergeRequestListItem
 	detail      app.MergeRequestDetail
 	created     app.MergeRequestMutationResult
@@ -244,6 +273,11 @@ func (u *fakeMergeRequestUseCase) GetMergeRequest(ctx context.Context, repo, id 
 func (u *fakeMergeRequestUseCase) CreateMergeRequest(ctx context.Context, input app.CreateMergeRequestInput) (app.MergeRequestMutationResult, error) {
 	u.createInput = input
 	return u.created, nil
+}
+
+func (u *fakeMergeRequestUseCase) EditMergeRequest(ctx context.Context, input app.EditMergeRequestInput) (app.MergeRequestMutationResult, error) {
+	u.editInput = input
+	return app.MergeRequestMutationResult{DryRun: input.DryRun}, nil
 }
 
 func (u *fakeMergeRequestUseCase) MergeMergeRequest(ctx context.Context, input app.MergeMergeRequestInput) (app.MergeRequestMutationResult, error) {

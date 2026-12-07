@@ -152,6 +152,38 @@ func TestChangeRequestAdapterCreateResolvesRepositoryPathToProjectID(t *testing.
 	}
 }
 
+func TestChangeRequestAdapterEditSendsOnlyGivenFieldsThenReadsBack(t *testing.T) {
+	var putBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPut && r.URL.Path == "/oapi/v1/codeup/organizations/org-1/repositories/101/changeRequests/11":
+			body := make([]byte, r.ContentLength)
+			_, _ = r.Body.Read(body)
+			putBody = string(body)
+			_, _ = w.Write([]byte(`{"result":true}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/oapi/v1/codeup/organizations/org-1/repositories/101/changeRequests/11":
+			_, _ = w.Write([]byte(`{"localId":11,"title":"Add feature","status":"UNDER_REVIEW","description":"new body","detailUrl":"https://example.com/repo/change/11"}`))
+		default:
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	adapter := NewChangeRequestAdapter(yunxiao.ClientConfig{BaseURL: server.URL, Token: "t", OrganizationID: "org-1", Region: "center"})
+	description := "new body"
+	detail, err := adapter.EditMergeRequest(context.Background(), app.EditMergeRequestInput{Repo: "101", ID: "11", Description: &description})
+	if err != nil {
+		t.Fatalf("expected edit to succeed, got: %v", err)
+	}
+	if putBody != `{"description":"new body"}` {
+		t.Fatalf("expected only description in PUT body, got: %s", putBody)
+	}
+	if detail.ID != "11" || detail.Description != "new body" || detail.WebURL != "https://example.com/repo/change/11" {
+		t.Fatalf("unexpected detail after edit: %+v", detail)
+	}
+}
+
 func TestChangeRequestAdapterDoesNotRetryNonIdempotentPost(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
